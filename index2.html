@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Bin Finder</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Google Fonts: Noto Sans Thai -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Apply Noto Sans Thai font to the entire website */
+        body {
+            font-family: 'Noto Sans Thai', sans-serif;
+        }
+        .bin-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: white;
+            font-weight: bold;
+        }
+        .red-bin { background-color: #dc2626; }
+        .yellow-bin { background-color: #eab308; }
+        .green-bin { background-color: #16a34a; }
+        .blue-bin { background-color: #2563eb; }
+        
+        .waste-card {
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .waste-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        
+        #map {
+            height: 400px;
+            border-radius: 12px;
+        }
+        
+        .location-item {
+            transition: all 0.2s ease;
+        }
+        .location-item:hover {
+            background-color: #f8fafc;
+            transform: translateX(4px);
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-green-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-lg sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-4">
+            <h1 class="text-3xl font-bold text-center text-gray-800">🗂️ Smart Bin Finder</h1>
+            <p class="text-center text-gray-600 mt-2">ค้นหาถังขยะใกล้คุณ - วิทยาลัยการปกครองท้องถิ่น มหาวิทยาลัยขอนแก่น</p>
+        </div>
+    </header>
+
+    <div class="container mx-auto px-4 py-6 max-w-6xl">
+        <!-- Search Section -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">🔍 ค้นหาถังขยะในบริเวณใกล้เคียง</h2>
+            <div class="flex flex-col sm:flex-row gap-3 mb-4">
+                <input type="text" id="searchInput" placeholder="ใส่ที่อยู่หรือชื่อสถานที่..." 
+                       class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                <button onclick="searchLocation()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors">
+                    ค้นหา
+                </button>
+                <button onclick="getCurrentLocation()" class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg font-medium transition-colors">
+                    📍 ตำแหน่งปัจจุบัน
+                </button>
+            </div>
+            <div id="locationStatus" class="text-sm text-gray-600"></div>
+        </div>
+
+        <!-- Nearby Bins List -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">📍 ถังขยะบริเวณใกล้เคียง</h2>
+            <div id="binsList" class="space-y-3">
+                <!-- Bin locations will be populated here -->
+            </div>
+        </div>
+
+        <!-- Map Section -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">🗺️ แผนที่ถังขยะ</h2>
+            <div id="map"></div>
+        </div>
+
+        <!-- Waste Type Guide -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-6 text-gray-800">📋 ประเภทขยะ</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- Red Bin -->
+                <div class="waste-card bg-red-50 border-2 border-red-200 rounded-xl p-4" onclick="showWasteDetails('red')">
+                    <div class="flex items-center mb-3">
+                        <div class="bin-icon red-bin mr-3">☠️</div>
+                        <h3 class="font-semibold text-red-800">ถังขยะสีแดง</h3>
+                    </div>
+                    <p class="text-sm text-red-700 mb-2">ขยะอันตราย</p>
+                    <p class="text-xs text-red-600">หลอดไฟ, แบตเตอรี่, สารเคมี</p>
+                </div>
+
+                <!-- Yellow Bin -->
+                <div class="waste-card bg-yellow-50 border-2 border-yellow-200 rounded-xl p-4" onclick="showWasteDetails('yellow')">
+                    <div class="flex items-center mb-3">
+                        <div class="bin-icon yellow-bin mr-3">♻️</div>
+                        <h3 class="font-semibold text-yellow-800">ถังขยะสีเหลือง</h3>
+                    </div>
+                    <p class="text-sm text-yellow-700 mb-2">ขยะรีไซเคิล</p>
+                    <p class="text-xs text-yellow-600">พลาสติก, แก้ว, กระดาษ</p>
+                </div>
+
+                <!-- Green Bin -->
+                <div class="waste-card bg-green-50 border-2 border-green-200 rounded-xl p-4" onclick="showWasteDetails('green')">
+                    <div class="flex items-center mb-3">
+                        <div class="bin-icon green-bin mr-3">🥬</div>
+                        <h3 class="font-semibold text-green-800">ถังขยะสีเขียว</h3>
+                    </div>
+                    <p class="text-sm text-green-700 mb-2">ขยะเปียก/มูลฝอย</p>
+                    <p class="text-xs text-green-600">เศษผัก, เศษผลไม้, ใบไม้</p>
+                </div>
+
+                <!-- Blue Bin -->
+                <div class="waste-card bg-blue-50 border-2 border-blue-200 rounded-xl p-4" onclick="showWasteDetails('blue')">
+                    <div class="flex items-center mb-3">
+                        <div class="bin-icon blue-bin mr-3">🗑️</div>
+                        <h3 class="font-semibold text-blue-800">ถังขยะสีน้ำเงิน</h3>
+                    </div>
+                    <p class="text-sm text-blue-700 mb-2">ขยะทั่วไป</p>
+                    <p class="text-xs text-blue-600">ถุงพลาสติก, โฟมเปื้อน</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- User Guide Section -->
+        <div class="bg-white rounded-xl shadow-lg p-6">
+            <h2 class="text-xl font-semibold mb-6 text-gray-800">📖 คู่มือการใช้งาน</h2>
+            
+            <!-- Website Functions -->
+            <div class="mb-8">
+                <h3 class="text-lg font-semibold mb-4 text-blue-800">🔧 ฟังก์ชันของเว็บไซต์</h3>
+                
+                <div class="space-y-6">
+                    <!-- Search Function -->
+                    <div class="bg-blue-50 rounded-lg p-4">
+                        <h4 class="font-semibold text-blue-900 mb-3">การค้นหาถังขยะ</h4>
+                        <div class="space-y-3 ml-4">
+                            <div>
+                                <h5 class="font-medium text-blue-800 mb-2">การระบุตำแหน่ง</h5>
+                                <p class="text-sm text-blue-700">ใส่ตำแหน่งปัจจุบันของผู้ใช้หรือตั้งค่าเว็บไซต์ให้เข้าถึงข้อมูล GPS ของผู้ใช้เพื่อค้นหาถังขยะที่อยู่ใกล้เคียง</p>
+                            </div>
+                            <div>
+                                <h5 class="font-medium text-blue-800 mb-2">การแสดงแผนที่</h5>
+                                <p class="text-sm text-blue-700">แผนที่ interactive จะแสดงตำแหน่งของถังขยะในพื้นที่ของผู้ใช้ (ในบริเวณ วิทยาลัยการปกครองท้องถิ่น มหาวิทยาลัยขอนแก่น)</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bin Information -->
+                    <div class="bg-green-50 rounded-lg p-4">
+                        <h4 class="font-semibold text-green-900 mb-3">ข้อมูลเกี่ยวกับถังขยะ</h4>
+                        <div class="ml-4">
+                            <h5 class="font-medium text-green-800 mb-2">ประเภทของถังขยะ</h5>
+                            <p class="text-sm text-green-700">เว็บไซต์จะแจ้งข้อมูลเกี่ยวกับประเภทของถังขยะที่สามารถทิ้งได้แต่ละถัง</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- How to Use -->
+            <div>
+                <h3 class="text-lg font-semibold mb-4 text-purple-800">📱 การใช้งานเว็บไซต์</h3>
+                
+                <div class="bg-purple-50 rounded-lg p-4">
+                    <h4 class="font-semibold text-purple-900 mb-4">ขั้นตอนการใช้งาน</h4>
+                    <div class="space-y-4">
+                        <div class="flex items-start space-x-3">
+                            <div class="bg-purple-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">1</div>
+                            <div>
+                                <h5 class="font-medium text-purple-800 mb-1">เข้าเว็บไซต์ Smart Bin Finder</h5>
+                                <p class="text-sm text-purple-700">หรือค้นหา "ถังขยะใกล้ฉัน" ใน Google</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-start space-x-3">
+                            <div class="bg-purple-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">2</div>
+                            <div>
+                                <h5 class="font-medium text-purple-800 mb-1">ใส่ตำแหน่ง</h5>
+                                <p class="text-sm text-purple-700">อนุญาตให้เว็บไซต์เข้าถึง GPS ของคุณ หรือใส่ที่อยู่ของคุณด้วยตนเอง</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-start space-x-3">
+                            <div class="bg-purple-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">3</div>
+                            <div>
+                                <h5 class="font-medium text-purple-800 mb-1">ค้นหาถังขยะ</h5>
+                                <p class="text-sm text-purple-700">ใช้แถบค้นหาเพื่อค้นหาถังขยะในบริเวณใกล้เคียง</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-start space-x-3">
+                            <div class="bg-purple-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">4</div>
+                            <div>
+                                <h5 class="font-medium text-purple-800 mb-1">แสดงข้อมูล</h5>
+                                <p class="text-sm text-purple-700">คลิกที่ถังขยะบนแผนที่เพื่อดูข้อมูลรายละเอียด</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Contact Us Section -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mt-6">
+            <h2 class="text-xl font-semibold mb-6 text-gray-800">📞 ติดต่อเรา</h2>
+            
+            <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-6 border border-blue-100">
+                <div class="space-y-4">
+                    <!-- Email -->
+                    <div class="flex items-center space-x-4">
+                        <div class="bg-blue-600 p-3 rounded-full">
+                            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-semibold text-gray-800 mb-1">อีเมล</h3>
+                            <a href="mailto:smartbinfinder@gmail.com" class="text-blue-600 hover:text-blue-800 transition-colors font-medium">
+                                smartbinfinder@gmail.com
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Address -->
+                    <div class="flex items-start space-x-4">
+                        <div class="bg-green-600 p-3 rounded-full">
+                            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-semibold text-gray-800 mb-1">ที่อยู่</h3>
+                            <p class="text-gray-700 leading-relaxed">
+                                วิทยาลัยปกครองท้องถิ่น<br>
+                                มหาวิทยาลัยขอนแก่น
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Note -->
+                <div class="mt-6 pt-4 border-t border-blue-200">
+                    <p class="text-sm text-gray-600 text-center">
+                        หากมีข้อสงสัยหรือต้องการความช่วยเหลือเพิ่มเติม กรุณาติดต่อเราผ่านช่องทางข้างต้น
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Waste Details -->
+    <div id="wasteModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div class="p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 id="modalTitle" class="text-2xl font-bold"></h2>
+                    <button onclick="closeModal()" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
+                </div>
+                <div id="modalContent"></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-white text-center py-5 mt-8">
+        <div class="container mx-auto px-4">
+            <p class="text-sm font-semibold">พัฒนาจาก Group 8 สังกัดวิทยาลัยการปกครองท้องถิ่น</p>
+            <p class="text-xs mt-1 text-gray-300">สาขาการจัดการการเงินและการคลัง | นักศึกษาชั้นปีที่ 1 sec68</p>
+        </div>
+    </footer>
+
+
+    <script>
+        // Bin locations data
+        const binLocations = [
+            {
+                id: 1,
+                name: "ชั้น 1 ตรงข้ามห้องประชุมพรีสิทธิ์",
+                lat: 16.4739267,
+                lng: 102.8311330,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 2,
+                name: "ชั้น 1 หน้าห้องเรียน 106",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 3,
+                name: "ชั้น 1 บริเวณด้านข้างห้องงานการคลัง",
+                lat: 16.4737669,
+                lng: 102.8310603,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 4,
+                name: "ชั้น 1 บริเวณหน้าห้องน้ำ",
+                lat: 16.4735120,
+                lng: 102.8312112,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 5,
+                name: "ชั้น 1 บริเวณประตูทางออกข้างห้องกิจการนักศึกษา",
+                lat: 16.4732860,
+                lng: 102.8312953,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 6,
+                name: "ชั้น 1 บริเวณหน้าห้องเรียน 103",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 7,
+                name: "ชั้น 1 บริเวณหน้าห้องเรียน 101",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 1"
+            },
+            {
+                id: 8,
+                name: "ชั้น 2 บริเวณหน้าห้องเรียน 206",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 2"
+            },
+            {
+                id: 9,
+                name: "ชั้น 2 บริเวณหน้าห้องเรียน 203",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 2"
+            },
+            {
+                id: 10,
+                name: "ชั้น 2 บริเวณหน้าห้องเรียน 201",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 2"
+            },
+            {
+                id: 11,
+                name: "ชั้น 3 บริเวณหน้าห้องเรียน 306",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 3"
+            },
+            {
+                id: 12,
+                name: "ชั้น 3 บริเวณหน้าห้องเรียน 303",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 3"
+            },
+            {
+                id: 13,
+                name: "ชั้น 3 บริเวณหน้าห้องเรียน 301",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 3"
+            },
+            {
+                id: 14,
+                name: "ชั้น 4 บริเวณหน้าห้องเรียน 406",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 4"
+            },
+            {
+                id: 15,
+                name: "ชั้น 4 บริเวณหน้าห้องเรียน 403",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 4"
+            },
+            {
+                id: 16,
+                name: "ชั้น 4 บริเวณหน้าห้องเรียน 401",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 4"
+            },
+            {
+                id: 17,
+                name: "ชั้น 5 บริเวณหน้าห้องเรียน 506",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 5"
+            },
+            {
+                id: 18,
+                name: "ชั้น 5 บริเวณหน้าห้องเรียน 503",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 5"
+            },
+            {
+                id: 19,
+                name: "ชั้น 5 บริเวณหน้าห้องเรียน 501",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 5"
+            },
+            {
+                id: 20,
+                name: "ชั้น 6 บริเวณหน้าห้องเรียน 606",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 6"
+            },
+            {
+                id: 21,
+                name: "ชั้น 6 บริเวณหน้าห้องเรียน 603",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 6"
+            },
+            {
+                id: 22,
+                name: "ชั้น 6 บริเวณหน้าห้องเรียน 601",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 6"
+            },
+            {
+                id: 23,
+                name: "ชั้น 7 บริเวณหน้าห้องเรียน 706",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 7"
+            },
+            {
+                id: 24,
+                name: "ชั้น 7 บริเวณหน้าห้องเรียน 703",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 7"
+            },
+            {
+                id: 25,
+                name: "ชั้น 7 บริเวณหน้าห้องเรียน 701",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 7"
+            },
+            {
+                id: 26,
+                name: "ชั้น 8 บริเวณหน้าห้องเรียน 806",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 8"
+            },
+            {
+                id: 27,
+                name: "ชั้น 8 บริเวณหน้าห้องเรียน 803",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 8"
+            },
+            {
+                id: 28,
+                name: "ชั้น 8 บริเวณหน้าห้องเรียน 801",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 8"
+            },
+            {
+                id: 29,
+                name: "ชั้น 9 บริเวณหน้าห้องเรียน 906",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 9"
+            },
+            {
+                id: 30,
+                name: "ชั้น 9 บริเวณหน้าห้องเรียน 903",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 9"
+            },
+            {
+                id: 31,
+                name: "ชั้น 9 บริเวณหน้าห้องเรียน 901",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 9"
+            },
+            {
+                id: 32,
+                name: "ชั้น 10 บริเวณหน้าห้องเรียน 1006",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 10"
+            },
+            {
+                id: 33,
+                name: "ชั้น 10 บริเวณหน้าห้องเรียน 1003",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 10"
+            },
+            {
+                id: 34,
+                name: "ชั้น 10 บริเวณหน้าห้องเรียน 1001",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 10"
+            },
+            {
+                id: 35,
+                name: "ชั้น 11 บริเวณหน้าห้องเรียน 1106",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 11"
+            },
+            {
+                id: 36,
+                name: "ชั้น 11 บริเวณหน้าห้องเรียน 1103",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 11"
+            },
+            {
+                id: 37,
+                name: "ชั้น 11 บริเวณหน้าห้องเรียน 1101",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 11"
+            },
+            {
+                id: 38,
+                name: "ชั้น 12 บริเวณหน้าห้องเรียน 1206",
+                lat: 16.4739573,
+                lng: 102.8309061,
+                bins: ["ทั่วไป", "รีไซเคิล", "เปียก"],
+                floor: "ชั้น 12"
+            },
+            {
+                id: 39,
+                name: "ชั้น 12 บริเวณหน้าห้องเรียน 1203",
+                lat: 16.4734458,
+                lng: 102.8310061,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 12"
+            },
+            {
+                id: 40,
+                name: "ชั้น 12 บริเวณหน้าห้องเรียน 1201",
+                lat: 16.4736342,
+                lng: 102.8307998,
+                bins: ["ทั่วไป"],
+                floor: "ชั้น 12"
+            }
+        ];
+
+        let map;
+        let userMarker;
+        let binMarkers = [];
+
+        function initMap() {
+            // Initialize map centered at College of Local Administration, Khon Kaen University
+            map = L.map('map').setView([16.4736, 102.831], 17); // CoLA coordinates
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            // Add all bin markers initially
+            binLocations.forEach(bin => addBinMarker(bin));
+        }
+
+        function addBinMarker(bin) {
+            const binIconHtml = `
+                <div class="bin-icon ${getBinColorClass(bin.bins)}">
+                    ${getBinEmoji(bin.bins)}
+                </div>
+            `;
+            const customIcon = L.divIcon({
+                html: binIconHtml,
+                className: '', // Remove default Leaflet icon class
+                iconSize: [40, 40], // size of the icon
+                iconAnchor: [20, 40], // point of the icon which will correspond to marker's location
+                popupAnchor: [0, -30] // point from which the popup should open relative to the iconAnchor
+            });
+
+            const marker = L.marker([bin.lat, bin.lng], { icon: customIcon }).addTo(map);
+            marker.bindPopup(`
+                <b>${bin.name}</b><br>
+                ชั้น: ${bin.floor}<br>
+                ประเภทถังขยะ: ${bin.bins.join(', ')}
+            `);
+            binMarkers.push(marker);
+        }
+
+        function getBinColorClass(bins) {
+            if (bins.includes("อันตราย")) return "red-bin";
+            if (bins.includes("รีไซเคิล")) return "yellow-bin";
+            if (bins.includes("เปียก")) return "green-bin";
+            if (bins.includes("ทั่วไป")) return "blue-bin";
+            return "blue-bin"; // Default
+        }
+
+        function getBinEmoji(bins) {
+            if (bins.includes("อันตราย")) return "☠️";
+            if (bins.includes("รีไซเคิล")) return "♻️";
+            if (bins.includes("เปียก")) return "🥬";
+            if (bins.includes("ทั่วไป")) return "🗑️";
+            return "🗑️"; // Default
+        }
+
+        function getCurrentLocation() {
+            const statusDiv = document.getElementById('locationStatus');
+            statusDiv.textContent = 'กำลังค้นหาตำแหน่งปัจจุบัน...';
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const lat = position.coords.latitude;
+                        const lng = position.coords.longitude;
+                        statusDiv.textContent = `ตำแหน่งปัจจุบัน: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+                        map.setView([lat, lng], 17);
+                        if (userMarker) {
+                            userMarker.setLatLng([lat, lng]);
+                        } else {
+                            userMarker = L.marker([lat, lng]).addTo(map)
+                                .bindPopup('คุณอยู่ที่นี่').openPopup();
+                        }
+                        displayNearbyBins(lat, lng);
+                    },
+                    (error) => {
+                        statusDiv.textContent = `ไม่สามารถเข้าถึงตำแหน่งได้: ${error.message}`;
+                        console.error("Error getting location: ", error);
+                    },
+                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                );
+            } else {
+                statusDiv.textContent = 'เบราว์เซอร์ของคุณไม่รองรับ Geolocation';
+            }
+        }
+
+        async function searchLocation() {
+            const searchInput = document.getElementById('searchInput').value;
+            const statusDiv = document.getElementById('locationStatus');
+            if (!searchInput) {
+                statusDiv.textContent = 'กรุณาใส่ที่อยู่หรือชื่อสถานที่';
+                return;
+            }
+
+            statusDiv.textContent = 'กำลังค้นหา...';
+            try {
+                // Using OpenStreetMap Nominatim for geocoding
+                const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchInput)}`);
+                const data = await response.json();
+
+                if (data && data.length > 0) {
+                    const lat = parseFloat(data[0].lat);
+                    const lng = parseFloat(data[0].lon);
+                    statusDiv.textContent = `พบตำแหน่ง: ${data[0].display_name}`;
+                    map.setView([lat, lng], 17);
+                    if (userMarker) {
+                        userMarker.setLatLng([lat, lng]);
+                    } else {
+                        userMarker = L.marker([lat, lng]).addTo(map)
+                            .bindPopup(data[0].display_name).openPopup();
+                    }
+                    displayNearbyBins(lat, lng);
+                } else {
+                    statusDiv.textContent = 'ไม่พบตำแหน่งที่ค้นหา';
+                }
+            } catch (error) {
+                statusDiv.textContent = 'เกิดข้อผิดพลาดในการค้นหาตำแหน่ง';
+                console.error("Error searching location: ", error);
+            }
+        }
+
+        function displayNearbyBins(userLat, userLng) {
+            const binsListDiv = document.getElementById('binsList');
+            binsListDiv.innerHTML = ''; // Clear previous list
+
+            const nearbyBins = binLocations.map(bin => {
+                const distance = calculateDistance(userLat, userLng, bin.lat, bin.lng);
+                return { ...bin, distance };
+            }).filter(bin => bin.distance < 1000) // Filter bins within 1km radius
+              .sort((a, b) => a.distance - b.distance); // Sort by distance
+
+            if (nearbyBins.length > 0) {
+                nearbyBins.forEach(bin => {
+                    const binElement = document.createElement('div');
+                    binElement.className = 'location-item flex items-center bg-gray-50 p-3 rounded-lg shadow-sm';
+                    binElement.innerHTML = `
+                        <div class="bin-icon ${getBinColorClass(bin.bins)} mr-3 flex-shrink-0">${getBinEmoji(bin.bins)}</div>
+                        <div>
+                            <h3 class="font-semibold text-gray-800">${bin.name} (${bin.floor})</h3>
+                            <p class="text-sm text-gray-600">ประเภท: ${bin.bins.join(', ')}</p>
+                            <p class="text-xs text-gray-500">ระยะทาง: ${bin.distance.toFixed(2)} เมตร</p>
+                        </div>
+                    `;
+                    binsListDiv.appendChild(binElement);
+                });
+            } else {
+                binsListDiv.innerHTML = '<p class="text-gray-600">ไม่พบถังขยะในบริเวณใกล้เคียง</p>';
+            }
+        }
+
+        // Haversine formula to calculate distance between two lat/lng points
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371e3; // metres
+            const φ1 = lat1 * Math.PI/180; // φ, λ in radians
+            const φ2 = lat2 * Math.PI/180;
+            const Δφ = (lat2-lat1) * Math.PI/180;
+            const Δλ = (lon2-lon1) * Math.PI/180;
+
+            const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+                      Math.cos(φ1) * Math.cos(φ2) *
+                      Math.sin(Δλ/2) * Math.sin(Δλ/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+
+            const d = R * c; // in metres
+            return d;
+        }
+
+        // Modal functions
+        function showWasteDetails(type) {
+            const modal = document.getElementById('wasteModal');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalContent = document.getElementById('modalContent');
+            modal.classList.remove('hidden');
+
+            let title = '';
+            let content = '';
+
+            switch (type) {
+                case 'red':
+                    title = 'ถังขยะสีแดง: ขยะอันตราย ☠️';
+                    content = `
+                        <p class="text-gray-700 mb-4">ขยะอันตรายคือขยะที่มีองค์ประกอบของสารอันตราย วัตถุมีพิษ วัตถุติดเชื้อ หรือวัตถุกัมมันตรังสี ซึ่งหากไม่ได้รับการจัดการอย่างถูกวิธี จะส่งผลกระทบต่อสิ่งแวดล้อมและสุขภาพของมนุษย์</p>
+                        <h4 class="font-semibold text-red-800 mb-2">ตัวอย่างขยะอันตราย:</h4>
+                        <ul class="list-disc list-inside text-gray-600 space-y-1">
+                            <li>ถ่านไฟฉาย, แบตเตอรี่มือถือ/รถยนต์</li>
+                            <li>หลอดไฟฟลูออเรสเซนต์, หลอดไฟ LED</li>
+                            <li>ภาชนะบรรจุสารเคมี, ยาฆ่าแมลง</li>
+                            <li>อุปกรณ์อิเล็กทรอนิกส์เก่า (โทรศัพท์, คอมพิวเตอร์)</li>
+                            <li>กระป๋องสเปรย์, ภาชนะบรรจุสารไวไฟ</li>
+                            <li>ขยะติดเชื้อจากสถานพยาบาล (เข็มฉีดยา, ผ้าก๊อซเปื้อนเลือด)</li>
+                        </ul>
+                        <h4 class="font-semibold text-red-800 mt-4 mb-2">ข้อควรระวัง:</h4>
+                        <p class="text-gray-700">ควรแยกทิ้งขยะอันตรายออกจากขยะประเภทอื่น ๆ และนำไปทิ้งในถังขยะสีแดงโดยเฉพาะ เพื่อให้หน่วยงานที่เกี่ยวข้องนำไปกำจัดอย่างถูกวิธีและปลอดภัย</p>
+                    `;
+                    break;
+                case 'yellow':
+                    title = 'ถังขยะสีเหลือง: ขยะรีไซเคิล ♻️';
+                    content = `
+                        <p class="text-gray-700 mb-4">ขยะรีไซเคิลคือขยะที่สามารถนำกลับมาแปรรูปเพื่อนำกลับมาใช้ใหม่ได้ ช่วยลดปริมาณขยะและประหยัดทรัพยากรธรรมชาติ</p>
+                        <h4 class="font-semibold text-yellow-800 mb-2">ตัวอย่างขยะรีไซเคิล:</h4>
+                        <ul class="list-disc list-inside text-gray-600 space-y-1">
+                            <li>ขวดพลาสติก (PET, HDPE), ถุงพลาสติกสะอาด</li>
+                            <li>ขวดแก้ว, แก้วแตก</li>
+                            <li>กระดาษ, หนังสือพิมพ์, นิตยสาร, กล่องกระดาษ</li>
+                            <li>กระป๋องอลูมิเนียม, เศษโลหะ</li>
+                            <li>ภาชนะพลาสติกอื่นๆ (เช่น กล่องอาหารพลาสติกที่ล้างสะอาดแล้ว)</li>
+                        </ul>
+                        <h4 class="font-semibold text-yellow-800 mt-4 mb-2">ข้อควรปฏิบัติ:</h4>
+                        <p class="text-gray-700">ควรล้างทำความสะอาดและแยกประเภทขยะรีไซเคิลก่อนทิ้ง เพื่อให้ง่ายต่อการนำไปแปรรูป</p>
+                    `;
+                    break;
+                case 'green':
+                    title = 'ถังขยะสีเขียว: ขยะเปียก/มูลฝอย 🥬';
+                    content = `
+                        <p class="text-gray-700 mb-4">ขยะเปียกหรือขยะมูลฝอยคือขยะที่ย่อยสลายได้ตามธรรมชาติ มักเป็นขยะอินทรีย์ที่เน่าเสียได้ง่าย</p>
+                        <h4 class="font-semibold text-green-800 mb-2">ตัวอย่างขยะเปียก/มูลฝอย:</h4>
+                        <ul class="list-disc list-inside text-gray-600 space-y-1">
+                            <li>เศษอาหาร, เศษผัก, เปลือกผลไม้</li>
+                            <li>ใบไม้, กิ่งไม้ขนาดเล็ก</li>
+                            <li>เศษเนื้อสัตว์, ก้างปลา</li>
+                            <li>กาแฟ, ชา</li>
+                            <li>ขยะจากพืชผักสวนครัว</li>
+                        </ul>
+                        <h4 class="font-semibold text-green-800 mt-4 mb-2">ประโยชน์:</h4>
+                        <p class="text-gray-700">ขยะประเภทนี้สามารถนำไปทำปุ๋ยหมักหรือน้ำหมักชีวภาพได้ ช่วยลดปริมาณขยะและสร้างประโยชน์ให้กับสิ่งแวดล้อม</p>
+                    `;
+                    break;
+                case 'blue':
+                    title = 'ถังขยะสีน้ำเงิน: ขยะทั่วไป 🗑️';
+                    content = `
+                        <p class="text-gray-700 mb-4">ขยะทั่วไปคือขยะที่ไม่สามารถนำไปรีไซเคิลหรือนำกลับมาใช้ใหม่ได้ และไม่เป็นอันตราย</p>
+                        <h4 class="font-semibold text-blue-800 mb-2">ตัวอย่างขยะทั่วไป:</h4>
+                        <ul class="list-disc list-inside text-gray-600 space-y-1">
+                            <li>ถุงพลาสติกเปื้อนอาหาร, ซองขนม</li>
+                            <li>โฟมเปื้อนอาหาร, กล่องโฟม</li>
+                            <li>กระดาษชำระ, ผ้าอ้อมใช้แล้ว</li>
+                            <li>เศษผ้า, เศษหนัง</li>
+                            <li>ฟิล์มพลาสติก, พลาสติกห่อของ</li>
+                        </ul>
+                        <h4 class="font-semibold text-blue-800 mt-4 mb-2">การจัดการ:</h4>
+                        <p class="text-gray-700">ขยะทั่วไปจะถูกนำไปกำจัดด้วยวิธีการฝังกลบหรือเผา ควรทิ้งให้ถูกที่เพื่อสุขอนามัยที่ดี</p>
+                    `;
+                    break;
+            }
+
+            modalTitle.textContent = title;
+            modalContent.innerHTML = content;
+        }
+
+        function closeModal() {
+            document.getElementById('wasteModal').classList.add('hidden');
+        }
+
+        // Initialize map when the page loads
+        document.addEventListener('DOMContentLoaded', initMap);
+    </script>
+</body>
+</html>
+
